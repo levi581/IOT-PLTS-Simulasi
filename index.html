@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Simulasi PLTS 3D Interaktif</title>
+<meta name="claude:search" content="Simulasi edukatif Pembangkit Listrik Tenaga Surya (PLTS) 3D di browser. Pengguna mengatur intensitas matahari, mode kontrol, inverter dan perangkat listrik sambil melihat aliran daya panel surya, baterai, inverter dan beban. Mirip simulator energi surya off-grid.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f3f6fa;--panel:rgba(255,255,255,.96);--ink:#14202e;--muted:#5a6b7d;--line:#d3dce6;--accent:#e8890c;--ok:#1f9d55;--bad:#d64545;--chip:#e9eff6;
+ box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a1226;--panel:rgba(16,24,40,.96);--ink:#e8eef6;--muted:#98a8bb;--line:#2a3a52;--chip:#1e2b40}}
+:root[data-theme="dark"]{--bg:#0a1226;--panel:rgba(16,24,40,.96);--ink:#e8eef6;--muted:#98a8bb;--line:#2a3a52;--chip:#1e2b40}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+#scene{position:fixed;inset:0;z-index:0;touch-action:none;display:block;width:100%;height:100%}
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none}
+#hud>*{pointer-events:auto}
+#pill{position:absolute;left:12px;top:calc(12px + env(safe-area-inset-top,0px));background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-weight:600;display:flex;gap:8px;align-items:center;max-width:calc(100% - 130px)}
+#pill i{width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+#tog{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top,0px));z-index:30;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:9px 16px;font:600 14px inherit;font-family:inherit;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+#drawer{position:absolute;z-index:20;left:12px;top:calc(60px + env(safe-area-inset-top,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));width:330px;overflow-y:auto;background:var(--panel);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:16px;padding:14px;transition:transform .28s ease,opacity .28s;overscroll-behavior:contain;touch-action:pan-y}
+#drawer.off{transform:translateX(-120%);opacity:0;pointer-events:none}
+h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+h2:first-child{margin-top:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.t{background:var(--chip);border-radius:10px;padding:8px}
+.t b{display:block;font-size:18px}.t span{color:var(--muted);font-size:11px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.btns button,select{flex:1;background:var(--chip);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:8px 6px;font:inherit;cursor:pointer;min-height:38px}
+.btns button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.sw{position:relative;width:46px;height:26px;flex:none}
+.sw input{opacity:0;width:100%;height:100%;margin:0;position:absolute;cursor:pointer;z-index:1}
+.sw s{position:absolute;inset:0;background:var(--line);border-radius:99px;transition:.2s}
+.sw s:after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
+.sw input:checked+s{background:var(--ok)}.sw input:checked+s:after{transform:translateX(20px)}
+.bar{height:10px;background:var(--chip);border-radius:6px;overflow:hidden}.bar div{height:100%;background:var(--ok);width:50%}
+small{color:var(--muted);display:block;margin-top:12px;font-size:12px}
+@media (max-width:720px){#drawer{left:8px;right:8px;width:auto;top:auto;max-height:52vh;bottom:calc(8px + env(safe-area-inset-bottom,0px))}#drawer.off{transform:translateY(120%)}}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud">
+ <div id="pill"><i id="dot"></i><span id="pillt">Memulai…</span></div>
+ <button id="tog" type="button">Sembunyikan Panel</button>
+ <aside id="drawer">
+  <h2>Telemetri</h2>
+  <div class="grid">
+   <div class="t"><b id="tP">0 W</b><span>Daya Panel</span></div>
+   <div class="t"><b id="tB">0 W</b><span id="tBl">Baterai</span></div>
+   <div class="t"><b id="tL">0 W</b><span>Beban Elektronik</span></div>
+   <div class="t"><b id="tS">0%</b><span>Kapasitas Baterai</span></div>
+  </div>
+  <div class="bar" style="margin-top:8px"><div id="tbar"></div></div>
+  <div id="tstat" style="margin-top:8px;font-weight:600"></div>
+  <h2>Matahari</h2>
+  <div class="btns" id="presets"></div>
+  <div class="row"><span>Intensitas</span><b id="sunv">100%</b></div>
+  <input type="range" id="sun" min="0" max="100" value="100">
+  <div class="row"><span>Cuaca berawan (−55%)</span><label class="sw"><input type="checkbox" id="cloud"><s></s></label></div>
+  <h2>Inverter &amp; Mode Kontrol</h2>
+  <div class="row"><span>Inverter ON/OFF</span><label class="sw"><input type="checkbox" id="inv" checked><s></s></label></div>
+  <div class="btns" id="modes"></div>
+  <h2>Perangkat Elektronik</h2>
+  <div id="devs"></div>
+  <h2>Kecepatan Simulasi</h2>
+  <div class="btns"><select id="spd"><option value="100">×100 (lambat)</option><option value="300" selected>×300 (normal)</option><option value="1200">×1200 (cepat)</option></select></div>
+  <small>Catatan: seluruh angka daya, kapasitas baterai, dan animasi adalah simulasi edukatif di browser, tanpa komponen fisik. Nilai disederhanakan (panel 3×~133 W, baterai 2000 Wh, efisiensi inverter 92%).</small>
+ </aside>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const S={sun:100,cloud:false,inv:true,mode:'auto',soc:60,lock:false,speed:300,P:0,charge:0,disch:0,load:0,served:true};
+const devs=[{n:'Lampu',w:10,on:true},{n:'Kipas Angin',w:45,on:false},{n:'TV',w:100,on:false}];
+const CAP=2000,PMAX=400;
+
+/* ---------- UI ---------- */
+const drawer=$('drawer'),tog=$('tog');
+tog.onclick=()=>{const off=drawer.classList.toggle('off');tog.textContent=off?'Tampilkan Panel':'Sembunyikan Panel'};
+if(innerWidth<720){drawer.classList.add('off');tog.textContent='Tampilkan Panel'}
+const PRE={Pagi:[45,.35],Siang:[100,1.57],Sore:[40,2.7],Malam:[0,3.6]};
+let sunAng=1.57;
+Object.keys(PRE).forEach(k=>{const b=document.createElement('button');b.type='button';b.textContent=k;b.onclick=()=>{S.sun=PRE[k][0];sunAng=PRE[k][1];$('sun').value=S.sun;sunv()};$('presets').appendChild(b)});
+function sunv(){$('sunv').textContent=S.sun+'%'}
+$('sun').oninput=e=>{S.sun=+e.target.value;sunv()};
+$('cloud').onchange=e=>S.cloud=e.target.checked;
+$('inv').onchange=e=>S.inv=e.target.checked;
+$('spd').onchange=e=>S.speed=+e.target.value;
+[['auto','Auto'],['charge','Prioritas Charge'],['eco','Hemat']].forEach(([k,l])=>{const b=document.createElement('button');b.type='button';b.textContent=l;b.dataset.k=k;b.onclick=()=>{S.mode=k;mk()};$('modes').appendChild(b)});
+function mk(){[...$('modes').children].forEach(b=>b.classList.toggle('on',b.dataset.k===S.mode))}mk();
+devs.forEach(d=>{const r=document.createElement('div');r.className='row';r.innerHTML=`<span>${d.n} <small style="display:inline;margin:0">${d.w} W</small></span><label class="sw"><input type="checkbox" ${d.on?'checked':''}><s></s></label>`;r.querySelector('input').onchange=e=>d.on=e.target.checked;$('devs').appendChild(r)});
+
+/* ---------- Three.js ---------- */
+const cv=$('scene');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(50,1,.1,200);cam.position.set(2,9,17);
+const ctl=new THREE.OrbitControls(cam,cv);ctl.enableDamping=true;ctl.dampingFactor=.08;ctl.target.set(0,1.5,0);ctl.maxPolarAngle=Math.PI/2.05;ctl.minDistance=5;ctl.maxDistance=40;
+function resize(){R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+const amb=new THREE.HemisphereLight(0xbfdfff,0x445566,.6);scene.add(amb);
+const dir=new THREE.DirectionalLight(0xfff2cc,1);dir.castShadow=true;dir.shadow.mapSize.set(1024,1024);
+Object.assign(dir.shadow.camera,{left:-14,right:14,top:14,bottom:-14,far:60});scene.add(dir);
+const sunM=new THREE.Mesh(new THREE.SphereGeometry(1.1,24,16),new THREE.MeshBasicMaterial({color:0xffd34d}));scene.add(sunM);
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(60,40),new THREE.MeshStandardMaterial({color:0x6f9a58,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6,metalness:.2},o));
+function box(w,h,d,mat,x,y,z,p){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;(p||scene).add(m);return m}
+function label(t,x,y,z){const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');g.fillStyle='rgba(15,25,40,.8)';g.fillRect(0,0,256,64);g.fillStyle='#fff';g.font='bold 28px sans-serif';g.textAlign='center';g.fillText(t,128,42);
+ const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false}));s.scale.set(2.4,.6,1);s.position.set(x,y,z);s.renderOrder=5;scene.add(s)}
+function screen(w,h,px,py,pz,parent){const c=document.createElement('canvas');c.width=256;c.height=Math.round(256*h/w);const tex=new THREE.CanvasTexture(c);
+ const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:tex}));m.position.set(px,py,pz);parent.add(m);return{ctx:c.getContext('2d'),tex,c}}
+
+/* Panel surya */
+const cell=document.createElement('canvas');cell.width=cell.height=128;{const g=cell.getContext('2d');g.fillStyle='#16306b';g.fillRect(0,0,128,128);g.strokeStyle='#8fb0ff';g.lineWidth=2;for(let i=0;i<=128;i+=21){g.beginPath();g.moveTo(i,0);g.lineTo(i,128);g.moveTo(0,i);g.lineTo(128,i);g.stroke()}}
+const cellTex=new THREE.CanvasTexture(cell);
+const pvMats=[];const pvRack=new THREE.Group();pvRack.position.set(-8,0,-3);scene.add(pvRack);
+for(let i=0;i<3;i++){const mat=new THREE.MeshStandardMaterial({map:cellTex,color:0xffffff,emissive:0x2255ff,emissiveIntensity:0,roughness:.3,metalness:.5});pvMats.push(mat);
+ const p=box(1.8,.08,2.4,mat,(i-1)*1.95,2,0,pvRack);p.rotation.x=.55}
+[-3,3].forEach(x=>box(.12,1.9,.12,M(0x888888),x*.66,.95,.6,pvRack));
+box(6,.1,.12,M(0x888888),0,1.4,.9,pvRack);
+label('Panel Surya (PV)',-8,4.6,-3);
+
+/* Controller */
+const ctrl=new THREE.Group();ctrl.position.set(-3,0,0);scene.add(ctrl);
+box(2,1.6,.6,M(0x2e4a6b),0,1,0,ctrl);const cs=screen(1.7,.95,0,1.05,.31,ctrl);label('Charge Controller',-3,2.4,0);
+
+/* Baterai */
+const batG=new THREE.Group();batG.position.set(-3,0,3.2);scene.add(batG);
+box(2.2,1.6,1.2,M(0x333a45),0,.8,0,batG);
+const fillMat=M(0x22c55e,{emissive:0x22c55e,emissiveIntensity:.5});const fill=box(1.9,1.3,.1,fillMat,0,.8,.62,batG);
+box(.4,.15,.3,M(0xcccccc),-.6,1.7,0,batG);box(.4,.15,.3,M(0xcccccc),.6,1.7,0,batG);label('Baterai 2000 Wh',-3,2.6,3.2);
+
+/* Inverter */
+const invG=new THREE.Group();invG.position.set(1.5,0,0);scene.add(invG);
+box(2,1.4,.8,M(0x555f6e),0,.9,0,invG);const is=screen(1.5,.6,0,1.05,.41,invG);
+const led=new THREE.Mesh(new THREE.SphereGeometry(.12),new THREE.MeshBasicMaterial({color:0x22c55e}));led.position.set(.75,.45,.42);invG.add(led);
+for(let i=-2;i<=2;i++)box(1.6,.04,.1,M(0x222),0,1.3,-.45+i*.01,invG);label('Inverter DC→AC',1.5,2.3,0);
+
+/* Meja + perangkat */
+box(5.5,.15,5,M(0x8a5a2b),7,.9,0);[[-2.5,-2.2],[2.5,-2.2],[-2.5,2.2],[2.5,2.2]].forEach(([x,z])=>box(.15,.9,.15,M(0x5a3a1b),7+x,.45,z));
+// lampu
+const lamp=new THREE.Group();lamp.position.set(5.2,1,-1.5);scene.add(lamp);
+box(.6,.08,.6,M(0x333),0,.04,0,lamp);box(.08,1.3,.08,M(0x333),0,.7,0,lamp);
+const shade=new THREE.Mesh(new THREE.ConeGeometry(.5,.5,20,1,true),new THREE.MeshStandardMaterial({color:0xeeeeee,side:2}));shade.position.y=1.5;lamp.add(shade);
+const bulb=new THREE.Mesh(new THREE.SphereGeometry(.16),new THREE.MeshStandardMaterial({color:0x777777,emissive:0xffe08a,emissiveIntensity:0}));bulb.position.y=1.38;lamp.add(bulb);
+const lampL=new THREE.PointLight(0xffd98a,0,12);lampL.position.set(5.2,2.4,-1.5);scene.add(lampL);
+// kipas
+const fan=new THREE.Group();fan.position.set(7,1,0);scene.add(fan);
+box(.8,.1,.8,M(0x333),0,.05,0,fan);box(.1,1.2,.1,M(0x666),0,.65,0,fan);
+const fh=new THREE.Group();fh.position.set(0,1.35,0);fan.add(fh);box(.3,.3,.3,M(0x444),0,0,-.1,fh);
+const blades=new THREE.Group();blades.position.z=.1;fh.add(blades);for(let i=0;i<3;i++){const b=box(.18,.7,.03,M(0x4aa3df),0,.38,0);scene.remove(b);const pv=new THREE.Group();pv.rotation.z=i*2.094;pv.add(b);blades.add(pv)}
+const ring=new THREE.Mesh(new THREE.TorusGeometry(.8,.025,6,28),M(0x999999));ring.position.z=.1;fh.add(ring);
+// TV
+const tv=new THREE.Group();tv.position.set(5.6,1,2);tv.rotation.y=-.5;scene.add(tv);
+box(1.9,1.1,.12,M(0x111),0,.95,0,tv);box(.5,.35,.1,M(0x222),0,.2,0,tv);
+const tvS=new THREE.Mesh(new THREE.PlaneGeometry(1.75,.95),new THREE.MeshStandardMaterial({color:0x111,emissive:0x2244ff,emissiveIntensity:0}));tvS.position.set(0,.95,.07);tv.add(tvS);
+const tvL=new THREE.PointLight(0x6688ff,0,6);tvL.position.set(5.2,2,3);scene.add(tvL);
+label('Lampu',5.2,3.2,-1.5);label('Kipas',7,3.1,0);label('TV',5.6,2.8,2);
+
+/* Kabel + partikel aliran */
+function flow(pts,col){const cur=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p)));
+ scene.add(new THREE.Mesh(new THREE.TubeGeometry(cur,24,.04,6),new THREE.MeshBasicMaterial({color:0x555b66})));
+ const N=14,g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(N*3),3));
+ const pt=new THREE.Points(g,new THREE.PointsMaterial({size:.3,color:col,transparent:true,depthWrite:false}));pt.frustumCulled=false;scene.add(pt);
+ return{cur,pt,N,ph:Math.random(),w:0,col}}
+const F={
+ pc:flow([[-8,1.4,-1],[-6,.4,-.5],[-4.2,.5,0]],0xffa500),
+ cb:flow([[-3,.2,.35],[-3,.2,1.6],[-3,.2,2.5]],0x22c55e),
+ ci:flow([[-2,.8,0],[0,.8,0],[.5,.8,0]],0xffa500),
+ il:flow([[2.5,.5,0],[4,.3,-.8],[5.2,1,-1.5]],0x38bdf8),
+ if_:flow([[2.5,.4,.1],[5,.2,0],[6.4,1,0]],0x38bdf8),
+ it:flow([[2.5,.3,.2],[4,.2,1.5],[5.3,1.1,2]],0x38bdf8)};
+const devF=[F.il,F.if_,F.it];
+const cOff=new THREE.Color(0x777777);
+function upd(f,w,dt,col){const a=Math.abs(w),on=a>.5;f.pt.visible=on;if(!on)return;
+ f.ph=(f.ph+Math.sign(w)*dt*(.15+Math.min(a/300,1)*.5))%1;if(f.ph<0)f.ph+=1;
+ f.pt.material.color.set(col||f.col);const p=f.pt.geometry.attributes.position;
+ for(let i=0;i<f.N;i++){const u=(f.ph+i/f.N)%1;const v=f.cur.getPoint(u);p.setXYZ(i,v.x,v.y,v.z)}p.needsUpdate=true}
+
+/* ---------- Simulasi ---------- */
+function step(dt){
+ const sunE=S.sun/100*(S.cloud?.45:1);S.P=PMAX*sunE;
+ const eco=S.mode==='eco'&&S.soc<30;
+ devs.forEach(d=>d.act=d.on&&S.inv&&!(eco&&d.w>20));
+ const loadW=S.inv?devs.reduce((a,d)=>a+(d.act?d.w:0),0)+5:0,req=loadW/.92;
+ if(S.soc<=5)S.lock=true;if(S.soc>=15)S.lock=false;
+ const minSoc=S.mode==='charge'?20:5,batOK=S.soc>minSoc&&!S.lock;
+ let ch=0,rem=S.P;
+ if(S.mode==='charge'&&S.soc<100){ch=Math.min(S.P,300);rem-=ch}
+ let direct=Math.min(rem,req),need=req-direct,dis=0,served=true;
+ if(need>.1){if(batOK&&need<=800)dis=need;else{served=false;direct=0}}
+ if(!S.inv)served=false;
+ if(S.soc<100){ch=Math.min(300,ch+(rem-direct))}else ch=0;
+ S.served=served;S.charge=ch;S.disch=dis;S.load=served?loadW:0;S.direct=direct;S.req=served?req:0;
+ S.soc=Math.max(0,Math.min(100,S.soc+(ch*.95-dis)*dt*S.speed/3600/CAP*100));
+ S.sunE=sunE;
+}
+function status(){
+ if(!S.inv)return['Inverter OFF – beban terputus',0xd64545];
+ if(!S.served&&S.soc<=15)return['Baterai habis – inverter cutoff',0xd64545];
+ if(!S.served)return['Daya tidak cukup – beban terputus',0xd64545];
+ if(S.soc>=99.9&&S.charge<.5)return['Baterai penuh',0x1f9d55];
+ if(S.disch>.5)return['Beban disuplai baterai (discharging)',0xe8890c];
+ if(S.charge>.5)return['Mengisi baterai (charging)',0x1f9d55];
+ return['Siaga',0x98a8bb]}
+
+let tx=0,sy=0;const clock=new THREE.Clock(),bg=new THREE.Color(),night=new THREE.Color(0x0a1226),day=new THREE.Color(0x8ec9f0);
+function draw(){
+ // layar controller
+ let g=cs.ctx;g.fillStyle='#071a10';g.fillRect(0,0,256,cs.c.height);g.fillStyle='#7dffa8';g.font='bold 22px monospace';
+ g.fillText('PV  '+S.P.toFixed(0)+' W',12,32);g.fillText('BAT '+S.soc.toFixed(0)+'%',12,62);
+ g.fillText(S.charge>.5?'CHARGING':S.disch>.5?'DISCHARGE':S.soc>=99.9?'FULL':'IDLE',12,92);
+ g.fillText('MODE '+({auto:'AUTO',charge:'CHG-PRI',eco:'HEMAT'})[S.mode],12,122);cs.tex.needsUpdate=true;
+ g=is.ctx;g.fillStyle='#0b1a2a';g.fillRect(0,0,256,is.c.height);g.fillStyle=S.inv?'#7fd6ff':'#666';g.font='bold 24px monospace';
+ g.fillText(S.inv?'AC 220V ON':'OFF',12,36);g.fillText(S.load.toFixed(0)+' W',12,76);is.tex.needsUpdate=true;
+}
+function frame(){
+ const dt=Math.min(clock.getDelta(),.1),t=clock.elapsedTime;step(dt);
+ // langit & cahaya
+ const k=Math.min(1,S.sun/100*1.2+(Math.sin(sunAng)>0?.1:0));bg.copy(night).lerp(day,k);scene.background=bg;scene.fog=new THREE.Fog(bg,40,90);
+ const up=Math.sin(sunAng);const sp=new THREE.Vector3(-Math.cos(sunAng)*20,up*15+1,8);sunM.position.copy(sp);dir.position.copy(sp);
+ sunM.visible=up>.02&&S.sun>2;dir.intensity=S.sunE*1.2;amb.intensity=.2+.5*k;
+ pvMats.forEach(m=>m.emissiveIntensity=S.sunE*.9);
+ // baterai
+ const f=Math.max(.02,S.soc/100);fill.scale.y=f;fill.position.y=.15+.65*f;fillMat.color.set(S.soc<20?0xd64545:S.soc<50?0xe8b00c:0x22c55e);fillMat.emissive.copy(fillMat.color);
+ // inverter LED
+ led.material.color.set(!S.inv?0x777777:S.served?0x22c55e:0xd64545);
+ // perangkat
+ const pw=S.served;
+ const [L,Fa,T]=devs.map(d=>d.act&&pw);
+ bulb.material.emissiveIntensity=L?2:0;lampL.intensity=L?1.2:0;
+ if(Fa)blades.rotation.z+=dt*14;fh.rotation.y=Fa?Math.sin(t*.8)*.5:fh.rotation.y;
+ tvS.material.emissiveIntensity=T?.8:0;tvS.material.emissive.setHSL((t*.1)%1,.7,.5);tvL.intensity=T?.8:0;
+ // aliran
+ upd(F.pc,S.P,dt);upd(F.cb,S.charge-S.disch,dt,S.disch>S.charge?0xff5533:0x22c55e);
+ upd(F.ci,S.served?S.req:0,dt);devs.forEach((d,i)=>upd(devF[i],d.act&&pw?d.w:0,dt));
+ // telemetri
+ tx+=dt;if(tx>.15){tx=0;draw();
+  $('tP').textContent=S.P.toFixed(0)+' W';const bw=S.charge-S.disch;$('tB').textContent=(bw>=0?'+':'')+bw.toFixed(0)+' W';
+  $('tBl').textContent=bw>.5?'Ke Baterai (charge)':bw<-.5?'Dari Baterai (discharge)':'Baterai (idle)';
+  $('tL').textContent=S.load.toFixed(0)+' W';$('tS').textContent=S.soc.toFixed(0)+'%';$('tbar').style.width=S.soc+'%';
+  const st=status();$('tstat').textContent='Status: '+st[0];$('pillt').textContent=st[0]+' · '+S.soc.toFixed(0)+'%';$('dot').style.background='#'+st[1].toString(16).padStart(6,'0');
+  $('tbar').style.background=S.soc<20?'var(--bad)':'var(--ok)'}
+ ctl.update();R.render(scene,cam);requestAnimationFrame(frame)}
+frame();
+</script>
+</body>
+</html>
